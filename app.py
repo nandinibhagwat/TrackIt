@@ -4,7 +4,9 @@ import re
 import json
 import logging
 from datetime import datetime
+from urllib.parse import urlsplit
 import dateparser
+import requests
 from dotenv import load_dotenv
 from flask import Flask, abort, request, jsonify
 from werkzeug.middleware.proxy_fix import ProxyFix
@@ -179,18 +181,27 @@ class GroqLLMClient:
             logging.error(f"Groq LLM API error: {e}")
             raise e
     
-    def transcribe_voice(self, media_url):
+    def transcribe_voice(self, media_url, account_sid):
+        """Download a WhatsApp voice note from Twilio and return what was said."""
         logging.debug(f"Transcribing voice from URL: {media_url}")
         try:
+            # The download carries the auth token, so it may only go to Twilio.
+            address = urlsplit(media_url)
+            if address.scheme != "https" or not (address.hostname or "").endswith(".twilio.com"):
+                raise ValueError("The voice note is not stored at Twilio")
+            audio = requests.get(media_url, auth=(account_sid, TWILIO_AUTH_TOKEN), timeout=10)
+            audio.raise_for_status()
             transcription = self.client.audio.transcriptions.create(
-                media_url=media_url,
+                file=("voice.ogg", audio.content),
                 model="whisper-large-v3-turbo",
                 prompt="Transcribe the following voice note.",
                 response_format="json",
                 language="en",
                 temperature=0.0
             )
-            text = transcription
+            text = transcription.text.strip()
+            if not text:
+                raise ValueError("No speech was recognized")
             logging.debug(f"Voice transcription result: {text}")
             return text
         except Exception as e:
@@ -545,16 +556,17 @@ def whatsapp_reply():
     # Check if the message contains an audio file that is OGG with opus (or simply ensure it’s a voice note)
     if media_url and ("audio/ogg" in media_type or "audio/opus" in media_type):
         try:
-            incoming_msg = llm_client.transcribe_voice(media_url)
+            incoming_msg = llm_client.transcribe_voice(media_url, request.form.get('AccountSid', ''))
             logging.info(f"Transcribed voice message: {incoming_msg}")
         except Exception as e:
             logging.error(f"Voice transcription failed: {e}")
-            incoming_msg = "Voice transcription failed."
+            return whatsapp_message("I couldn't understand that voice note. Please try again or type your message.")
 
-    response_text = tracker.process_command(incoming_msg, user_id)
+    return whatsapp_message(tracker.process_command(incoming_msg, user_id))
+
+def whatsapp_message(text):
     resp = MessagingResponse()
-    msg = resp.message()
-    msg.body(response_text)
+    resp.message().body(text)
     return str(resp)
 
 if __name__ == '__main__':

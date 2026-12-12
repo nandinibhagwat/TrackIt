@@ -7,7 +7,10 @@ from datetime import datetime, timedelta
 from html import unescape
 from pathlib import Path
 
+import httpx
 import pytest
+import requests
+from groq import Groq
 from twilio.request_validator import RequestValidator
 
 MONGO = os.environ.get("TEST_MONGO_URI", "mongodb://localhost:27017")
@@ -55,8 +58,8 @@ def ask(client, message, user="asha", **headers):
     return client.post("/process_command", json={"message": message, "user_id": user}, headers=headers)
 
 
-def whatsapp(client, body, sender=ASHA, token=TOKEN, signed=None, url="http://localhost/whatsapp", headers=None):
-    form = {"Body": body, "From": sender}
+def whatsapp(client, body, sender=ASHA, token=TOKEN, signed=None, url="http://localhost/whatsapp", headers=None, **extra):
+    form = {"Body": body, "From": sender, **extra}
     signature = RequestValidator(token).compute_signature(url, signed or form)
     return client.post("/whatsapp", data=form, headers={"X-Twilio-Signature": signature, **(headers or {})})
 
@@ -118,3 +121,51 @@ def test_nothing_is_allowed_until_the_secrets_are_set(client, monkeypatch):
     monkeypatch.setattr(trackit, "TRACKIT_API_KEY", "")
     assert whatsapp(client, "show all", token="").status_code == 403
     assert ask(client, "show all", **{"X-API-Key": ""}).status_code == 403
+
+
+MEDIA = "https://api.twilio.com/2010-04-01/Accounts/AC1/Messages/MM1/Media/ME1"
+VOICE = {"MediaUrl0": MEDIA, "MediaContentType0": "audio/ogg; codecs=opus", "AccountSid": "AC1"}
+
+
+@pytest.fixture
+def voice(monkeypatch):
+    """Twilio's download and Groq's server are stand-ins; the Groq library is real."""
+    seen = {"downloads": [], "groq": [], "status": 200, "text": " spent 250 rs on groceries yesterday "}
+
+    def download(url, auth=None, timeout=None):
+        seen["downloads"].append((url, auth))
+        response = requests.Response()
+        response.status_code, response._content = seen["status"], b"OggS-recording"
+        return response
+
+    def transcribe(request):
+        seen["groq"].append((request.url.path, request.read()))
+        return httpx.Response(200, json={"text": seen["text"]})
+
+    monkeypatch.setattr(trackit.requests, "get", download)
+    monkeypatch.setattr(
+        trackit.llm_client, "client",
+        Groq(api_key="unused", http_client=httpx.Client(transport=httpx.MockTransport(transcribe))),
+    )
+    return seen
+
+
+def test_a_voice_note_is_recorded_as_an_expense(client, voice):
+    reply = whatsapp(client, "", **VOICE).get_data(as_text=True)
+    assert "Rs 250.0 for groceries" in reply
+    assert voice["downloads"] == [(MEDIA, ("AC1", TOKEN))]
+    path, body = voice["groq"][0]
+    assert path.endswith("/audio/transcriptions") and b"OggS-recording" in body
+
+
+@pytest.mark.parametrize("problem", [{"status": 404}, {"text": "  "}])
+def test_a_voice_note_that_cannot_be_read_gets_a_clear_reply(client, voice, problem):
+    voice.update(problem)
+    assert "couldn't understand that voice note" in unescape(whatsapp(client, "", **VOICE).get_data(as_text=True))
+    assert test_db.find({}) == []
+
+
+@pytest.mark.parametrize("url", ["https://example.com/a.ogg", "http://api.twilio.com/a.ogg", "https://nottwilio.com/a.ogg"])
+def test_the_twilio_token_is_only_sent_to_twilio(client, voice, url):
+    assert "couldn't understand" in unescape(whatsapp(client, "", **{**VOICE, "MediaUrl0": url}).get_data(as_text=True))
+    assert voice["downloads"] == []
