@@ -1,3 +1,4 @@
+import hmac
 import os
 import re
 import json
@@ -5,7 +6,8 @@ import logging
 from datetime import datetime
 import dateparser
 from dotenv import load_dotenv
-from flask import Flask, request, jsonify
+from flask import Flask, abort, request, jsonify
+from werkzeug.middleware.proxy_fix import ProxyFix
 
 # Use the Hugging Face Inference API instead of a locally downloaded model.
 from huggingface_hub import InferenceClient
@@ -17,6 +19,7 @@ from groq import Groq
 from pymongo import MongoClient
 from bson.tz_util import utc
 
+from twilio.request_validator import RequestValidator
 from twilio.twiml.messaging_response import MessagingResponse
 
 # -------------------------------
@@ -27,6 +30,8 @@ GROQ_API_KEY = os.getenv("GROQ_API_KEY")
 HUGGINGFACE_API_KEY =  os.getenv("HUGGINGFACE_API_KEY")  # Replace with your Hugging Face API key
 # MONGO_URI = "mongodb://localhost:27017"
 MONGO_URI = os.getenv("MONGO_URI")
+TWILIO_AUTH_TOKEN = os.getenv("TWILIO_AUTH_TOKEN")
+TRACKIT_API_KEY = os.getenv("TRACKIT_API_KEY")
 MONGO_DB_NAME = "expense_tracker1"
 MONGO_COLLECTION = "expenses"
 
@@ -494,9 +499,31 @@ db_client = MongoDBClient(MONGO_URI, MONGO_DB_NAME, MONGO_COLLECTION)
 tracker = ExpenseTracker(llm_client, db_client)
 
 app = Flask(__name__)
+# Twilio signs the public address it called. Behind ngrok or a hosting proxy, that address is in
+# the forwarded headers. A caller can forge those, but not a signature that matches them.
+app.wsgi_app = ProxyFix(app.wsgi_app, x_for=0, x_proto=1, x_host=1)
+
+# -------------------------------
+# Who may call the endpoints
+# -------------------------------
+for name, value in (("TWILIO_AUTH_TOKEN", TWILIO_AUTH_TOKEN), ("TRACKIT_API_KEY", TRACKIT_API_KEY)):
+    if not value:
+        logging.warning(f"{name} is not set, so the endpoint that needs it refuses every request.")
+
+def signed_by_twilio():
+    signature = request.headers.get("X-Twilio-Signature", "")
+    return bool(TWILIO_AUTH_TOKEN) and RequestValidator(TWILIO_AUTH_TOKEN).validate(
+        request.url, request.form, signature
+    )
+
+def has_api_key():
+    key = request.headers.get("X-API-Key", "")
+    return bool(TRACKIT_API_KEY) and hmac.compare_digest(key.encode(), TRACKIT_API_KEY.encode())
 
 @app.route('/process_command', methods=['POST'])
 def process_command_route():
+    if not has_api_key():
+        abort(403)
     data = request.get_json()
     message = data.get("message", "")
     user_id = data.get("user_id", "default_user")
@@ -506,6 +533,8 @@ def process_command_route():
 
 @app.route('/whatsapp', methods=['POST'])
 def whatsapp_reply():
+    if not signed_by_twilio():
+        abort(403)
     incoming_msg = request.form.get('Body', '').strip()
     from_number = request.form.get('From', '')
     user_id = from_number

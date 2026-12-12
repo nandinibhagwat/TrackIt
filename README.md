@@ -74,7 +74,11 @@ Create a `.env` file in the root directory of the project and add the following 
 -   `GROQ_API_KEY`: Your API key from Groq.
 -   `HUGGINGFACE_API_KEY`: Your API key from Hugging Face.
 -   `MONGO_URI`: Your MongoDB connection URI. For a local instance, this might be `mongodb://localhost:27017`.
+-   `TWILIO_AUTH_TOKEN`: The auth token from your Twilio console. WhatsApp messages are accepted only if Twilio signed them with it.
+-   `TRACKIT_API_KEY`: A secret you choose for the API endpoint. To make one, run `python -c "import secrets; print(secrets.token_urlsafe(32))"`.
 -   `FLASK_DEBUG` (optional): `1` turns on Flask's debugger and limits the app to your own computer. Never use it on a public server.
+
+Until `TWILIO_AUTH_TOKEN` and `TRACKIT_API_KEY` are set, the endpoint that needs each one answers `403 Forbidden`.
 
 Do not commit `.env`; it is listed in `.gitignore`.
 
@@ -132,4 +136,21 @@ You can also interact with the tracker directly through the `/process_command` A
 }
 ```
 
-**Security note**: neither endpoint checks who is calling. Anyone who can reach the app can read or delete the expenses of any `user_id`, so do not leave it exposed to the internet with real data.
+Send your `TRACKIT_API_KEY` in the `X-API-Key` header:
+
+```bash
+curl http://localhost:5000/process_command \
+  -H "X-API-Key: $TRACKIT_API_KEY" -H "Content-Type: application/json" \
+  -d '{"message": "spent 100 on lunch", "user_id": "api_user_123"}'
+```
+
+Anyone with this key can read and delete the expenses of every user, so give it only to programs you trust.
+
+## Tests
+
+The tests need MongoDB on `localhost:27017`, or at `TEST_MONGO_URI`. They use their own database, `trackit_test`, and replace the AI services with stand-ins.
+
+```bash
+pip install -r requirements-dev.txt
+pytest
+```
