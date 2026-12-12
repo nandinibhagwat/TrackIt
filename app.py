@@ -4,6 +4,7 @@ import json
 import logging
 from datetime import datetime
 import dateparser
+from dotenv import load_dotenv
 from flask import Flask, request, jsonify
 
 # Use the Hugging Face Inference API instead of a locally downloaded model.
@@ -19,8 +20,9 @@ from bson.tz_util import utc
 from twilio.twiml.messaging_response import MessagingResponse
 
 # -------------------------------
-# Hardcoded Environment Variables
+# Environment Variables (a .env file is read if there is one)
 # -------------------------------
+load_dotenv()
 GROQ_API_KEY = os.getenv("GROQ_API_KEY")
 HUGGINGFACE_API_KEY =  os.getenv("HUGGINGFACE_API_KEY")  # Replace with your Hugging Face API key
 # MONGO_URI = "mongodb://localhost:27017"
@@ -198,7 +200,7 @@ llm_client = GroqLLMClient(GROQ_API_KEY)
 # -------------------------------
 class MongoDBClient:
     def __init__(self, uri, db_name, collection_name):
-        logging.info(f"Connecting to MongoDB at {uri}...")
+        logging.info("Connecting to MongoDB...")  # the URI can contain a password
         try:
             self.client = MongoClient(uri, serverSelectionTimeoutMS=5000, directConnection=False)
             self.db = self.client[str(db_name)]
@@ -528,4 +530,6 @@ def whatsapp_reply():
 
 if __name__ == '__main__':
     port = int(os.environ.get('PORT', 5000))
-    app.run(host='0.0.0.0', port=port, debug=True)
+    # The debugger can run code on this computer, so it is off by default and never public.
+    debug = os.environ.get('FLASK_DEBUG') == '1'
+    app.run(host='127.0.0.1' if debug else '0.0.0.0', port=port, debug=debug)

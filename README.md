@@ -41,7 +41,7 @@ This project is a sophisticated, AI-powered expense tracker that allows users to
 
 ### Prerequisites
 
-- Python 3.7+
+- Python 3.11+
 - A [MongoDB](https://www.mongodb.com/) database (local or cloud-hosted on a service like MongoDB Atlas)
 - A [Twilio](https://www.twilio.com/) account with a WhatsApp-enabled number
 - A [Groq](https://wow.groq.com/) API key
@@ -51,8 +51,8 @@ This project is a sophisticated, AI-powered expense tracker that allows users to
 
 1.  **Clone the repository:**
     ```bash
-    git clone [https://github.com/your-username/your-repository-name.git](https://github.com/your-username/your-repository-name.git)
-    cd your-repository-name
+    git clone https://github.com/nandinibhagwat/TrackIt.git
+    cd TrackIt
     ```
 
 2.  **Create a virtual environment and activate it:**
@@ -73,7 +73,10 @@ Create a `.env` file in the root directory of the project and add the following 
 
 -   `GROQ_API_KEY`: Your API key from Groq.
 -   `HUGGINGFACE_API_KEY`: Your API key from Hugging Face.
--   `MONGO_URI`: Your MongoDB connection URI. For a local instance, this might be `"mongodb://localhost:27017"`.
+-   `MONGO_URI`: Your MongoDB connection URI. For a local instance, this might be `mongodb://localhost:27017`.
+-   `FLASK_DEBUG` (optional): `1` turns on Flask's debugger and limits the app to your own computer. Never use it on a public server.
+
+Do not commit `.env`; it is listed in `.gitignore`.
 
 ### Running the Application
 
@@ -127,3 +130,6 @@ You can also interact with the tracker directly through the `/process_command` A
     "message": "spent 100 on lunch",
     "user_id": "api_user_123"
 }
+```
+
+**Security note**: neither endpoint checks who is calling. Anyone who can reach the app can read or delete the expenses of any `user_id`, so do not leave it exposed to the internet with real data.
