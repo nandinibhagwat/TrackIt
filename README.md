@@ -74,7 +74,7 @@ Create a `.env` file in the root directory of the project and add the following 
 -   `GROQ_API_KEY`: Your API key from Groq.
 -   `HUGGINGFACE_API_KEY`: Your API key from Hugging Face.
 -   `MONGO_URI`: Your MongoDB connection URI. For a local instance, this might be `mongodb://localhost:27017`.
--   `TWILIO_AUTH_TOKEN`: The auth token from your Twilio console. WhatsApp messages are accepted only if Twilio signed them with it.
+-   `TWILIO_AUTH_TOKEN`: The auth token from your Twilio console. WhatsApp messages are accepted only if Twilio signed them with it. It is also used to download voice notes from Twilio.
 -   `TRACKIT_API_KEY`: A secret you choose for the API endpoint. To make one, run `python -c "import secrets; print(secrets.token_urlsafe(32))"`.
 -   `FLASK_DEBUG` (optional): `1` turns on Flask's debugger and limits the app to your own computer. Never use it on a public server.
 
