@@ -154,3 +154,7 @@ The tests need MongoDB on `localhost:27017`, or at `TEST_MONGO_URI`. They use th
 pip install -r requirements-dev.txt
 pytest
 ```
+
+## License
+
+[MIT](LICENSE)
